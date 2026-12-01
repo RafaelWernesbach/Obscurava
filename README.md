@@ -1,10 +1,10 @@
-# Blur de rostos em vídeo
+# Obscurava
 
 Ferramentas em Python para detectar, acompanhar e desfocar rostos em vídeos ou em uma câmera. A interface gráfica permite selecionar pessoas e marcar regiões por trecho. A linha de comando oferece processamento sequencial, processamento em paralelo e auditoria da saída.
 
 ## Instalação
 
-Use Python 3.12 ou superior. Para a interface gráfica, a instalação do Python precisa incluir Tkinter. O processamento de arquivos também requer o executável do FFmpeg no `PATH`.
+Use Python 3.12 ou superior. O Studio usa um navegador, e o processamento de arquivos requer o FFmpeg no `PATH`.
 
 No Windows, execute na raiz do repositório:
 
@@ -18,16 +18,27 @@ O [`pyproject.toml`](pyproject.toml) declara as versões do OpenCV Contrib, NumP
 
 Se usar uma cópia local do FFmpeg, adicione ao `Path` o diretório `bin` que contém `ffmpeg.exe` e abra um novo terminal. Para ativar o ambiente no PowerShell, use `.\.venv\Scripts\Activate.ps1`. Sem ativação, execute os comandos pelo caminho completo, por exemplo `.\.venv\Scripts\video-blur.exe`.
 
-## Interface gráfica
+## Obscurava — Visual Privacy Studio
 
 ```powershell
 video-blur-gui
 ```
 
-1. Abra o vídeo e escolha onde salvar a saída.
-2. Para selecionar pessoas específicas, deixe **Blur seletivo** ligado, clique em **Analisar video** e marque as pessoas desejadas. Desligue o blur seletivo para aplicar a detecção automática a todos os rostos encontrados.
-3. Para adicionar uma caixa manual, use a seleção de região ou marque o intervalo na timeline.
-4. Confira os parâmetros e clique em **Processar**.
+O comando abre a interface no navegador. O Python roda em `127.0.0.1` e usa uma URL temporária da sessão. Também é possível iniciar com `python blur_gui.py` ou usar `video-blur-gui --no-browser` para obter o endereço no terminal.
+
+1. Use **Abrir vídeo**. A timeline permite arrastar o cursor, ir para um tempo e avançar ou voltar um quadro. Se o navegador não reproduzir o formato original, **Preparar reprodução** cria uma prévia local pelo FFmpeg.
+2. Use **Analisar vídeo** e selecione as pessoas desejadas para o **Blur seletivo**. As faixas na timeline são estimativas a partir da amostragem. Desligue a seleção por identidade para aplicar a detecção automática a todos os rostos encontrados.
+3. Use **Região manual** para desenhar na prévia. Defina um intervalo ou deixe o rastreador seguir até o fim. No painel de configurações, **Frame manual** permite começar em um quadro específico.
+4. Confira as configurações e clique em **Exportar vídeo** para processar e baixar o MP4. Use **Ver resultado** para revisar o vídeo com o desfoque aplicado. Em **Visão geral**, você pode baixar o vídeo novamente ou escolher o destino com **Salvar como…** quando o navegador oferecer esse recurso. O rodapé mostra progresso e permite interromper as operações.
+5. Em **Auditoria**, compare o original com o exportado ou procure rostos detectáveis apenas no resultado. Abra o HTML no navegador ou baixe o CSV e o ZIP com o relatório e suas imagens.
+
+Ao importar um vídeo, o Obscurava cria uma cópia temporária na própria máquina. Salve os resultados que quiser manter antes de usar **Encerrar Obscurava** ou `Ctrl+C` no terminal.
+
+### Tempo real
+
+Abra **Tempo real**, escolha o índice da câmera (normalmente `0`) e clique em **Iniciar câmera**. O OpenCV captura, detecta e desfoca os rostos. O navegador exibe a prévia já processada.
+
+Use **Região manual** ou `s` para selecionar uma caixa no vídeo, **Limpar região** ou `c` para removê-la e `q` para parar a câmera. Ative **Gravar saída sem áudio** antes de iniciar para baixar um MP4 ao terminar.
 
 ## Linha de comando
 
@@ -46,12 +57,12 @@ Os atalhos antigos continuam disponíveis na raiz do repositório. Com o ambient
 
 | Interface | Parâmetro | Efeito |
 | --- | --- | --- |
-| **Deteccao** | `--detection-max-side` | Reduzir o limite de 640 px acelera a detecção em arquivos, mas pode ocultar rostos pequenos do detector. |
-| **Detect every** | `--detect-every` | Aumentar o intervalo padrão de 10 frames reduz chamadas ao detector e pode deixar aparições breves sem blur. |
-| **Particionar**, **Chunk s**, **Workers** | `--chunk-seconds`, `--workers` | O modo por partes distribui os trechos entre processos. Cada trecho dura 300 s por padrão, com 2 s de sobreposição. Para usar dois workers, o vídeo precisa gerar ao menos dois trechos. |
-| **Threads CV** | `--opencv-threads` | Limita as threads do OpenCV por worker. O valor `0` é automático. |
-| **Encoder**, **Preset**, **CRF** | `--encoder`, `--preset`, `--crf` | Controlam a codificação. O padrão é `libx264` com `veryfast` e CRF 18. `h264_amf` e `h264_mf` dependem do FFmpeg e do hardware. |
-| **Amostras** | Interface gráfica | Controla quantos frames a busca por pessoas analisa. Menos amostras aceleram essa etapa, mas podem deixar pessoas fora da seleção. |
+| **Lado máximo** | `--detection-max-side` | Reduzir o limite de 640 px acelera a detecção em arquivos, mas pode ocultar rostos pequenos do detector. |
+| **Detectar a cada N frames** | `--detect-every` | Aumentar o intervalo padrão de 10 frames reduz chamadas ao detector e pode deixar aparições breves sem blur. |
+| **Processar em partes**, **Duração do trecho**, **Workers** | `--chunk-seconds`, `--workers` | O modo por partes distribui os trechos entre processos. Cada trecho dura 300 s por padrão, com 2 s de sobreposição. Para usar dois workers, o vídeo precisa gerar ao menos dois trechos. |
+| **Threads OpenCV** | `--opencv-threads` | Limita as threads do OpenCV por worker. O valor `0` é automático. |
+| **Encoder**, **Preset**, **CRF / qualidade** | `--encoder`, `--preset`, `--crf` | Controlam a codificação. O padrão é `libx264` com `veryfast` e CRF 18. `h264_amf` e `h264_mf` dependem do FFmpeg e do hardware. |
+| **Amostras de análise** | Studio | Controla quantos frames a busca por pessoas analisa. Menos amostras aceleram essa etapa, mas podem deixar pessoas fora da seleção. |
 
 A detecção e o rastreamento usam frames reduzidos. O desfoque é aplicado na resolução original e a aceleração por hardware dos encoders atua na codificação.
 
@@ -77,7 +88,8 @@ A auditoria sinaliza suspeitas com base em detecção, nitidez, diferença entre
 | `video_blur/video.py`, `chunks.py`, `camera.py` | Processamento sequencial, execução em paralelo e câmera. |
 | `video_blur/selection.py` | Amostragem e agrupamento de rostos para seleção. |
 | `video_blur/audit/` | Métricas, varredura e exportação dos relatórios. |
-| `video_blur/cli/`, `gui/` | Comandos de terminal e interface Tkinter. |
+| `video_blur/studio/` | Interface HTML, servidor local, tarefas em segundo plano e adaptador de câmera. |
+| `video_blur/cli/`, `gui/` | Comandos de terminal e código da interface Tkinter anterior. |
 
 As rotinas podem ser usadas em outros scripts Python:
 
@@ -86,3 +98,5 @@ from video_blur.video import process_video
 
 process_video("entrada.mp4", "saida.mp4", detect_every=5)
 ```
+
+O [guia de manutenção da V2](docs/MANUTENCAO.md) registra os benchmarks anteriores ao Studio e a origem dos modelos. Para testar o Studio no Chromium com vídeo e câmera sintéticos, instale `playwright` no ambiente de desenvolvimento e execute `python tools/studio_smoke.py --browser "caminho/do/chromium.exe"`.

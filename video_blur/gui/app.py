@@ -42,6 +42,19 @@ DEFAULT_SAMPLE_COUNT = 80
 MAX_CANDIDATES = 2000
 
 
+def _selective_windows(selected_people, sample_frames, scan_completed, manual_windows, total_frames):
+    """Combina as janelas conhecidas da seleção em uma análise completa."""
+    identity_windows = None
+    if len(selected_people) > 0 and scan_completed:
+        identity_windows = build_identity_active_windows(selected_people, sample_frames, total_frames)
+
+    if len(selected_people) == 0:
+        return normalize_frame_windows(manual_windows, total_frames)
+    if identity_windows is not None:
+        return normalize_frame_windows([*identity_windows, *manual_windows], total_frames)
+    return None
+
+
 class BlurGui:
     def __init__(self, root):
         self.root = root
@@ -855,29 +868,13 @@ class BlurGui:
         active_frame_windows = None
 
         if use_identity_filter:
-            identity_windows = None
-
-            if len(selected_people) > 0 and self.scan_completed:
-                identity_windows = build_identity_active_windows(
-                    selected_people,
-                    self.sample_frame_numbers,
-                    self.video_total_frames
-                )
-
-            if len(selected_people) == 0:
-                active_frame_windows = normalize_frame_windows(
-                    manual_windows,
-                    self.video_total_frames
-                )
-
-            elif identity_windows is not None:
-                active_frame_windows = normalize_frame_windows(
-                    [
-                        *identity_windows,
-                        *manual_windows
-                    ],
-                    self.video_total_frames
-                )
+            active_frame_windows = _selective_windows(
+                selected_people,
+                self.sample_frame_numbers,
+                self.scan_completed,
+                manual_windows,
+                self.video_total_frames,
+            )
 
         elif (
             not self.auto_detect_var.get()

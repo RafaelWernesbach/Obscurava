@@ -24,6 +24,11 @@ def format_time(seconds):
 
 
 def audit_processed_only(processed_file, output_dir, args):
+    """Sinaliza rostos detectáveis na saída, em ordem de leitura dos frames."""
+    return _audit_processed_only(processed_file, output_dir, args)
+
+
+def _audit_processed_only(processed_file, output_dir, args, progress_callback=None):
     capture = cv2.VideoCapture(str(processed_file))
 
     if not capture.isOpened():
@@ -50,7 +55,8 @@ def audit_processed_only(processed_file, output_dir, args):
         total=total_frames,
         bar_format="{percentage:3.0f}%",
         mininterval=1.0,
-        leave=False
+        leave=False,
+        disable=progress_callback is not None,
     ) as progress:
         frame_number = 0
 
@@ -108,6 +114,8 @@ def audit_processed_only(processed_file, output_dir, args):
 
             frame_number += 1
             progress.update(1)
+            if progress_callback is not None and progress_callback(frame_number, total_frames) is False:
+                break
 
     capture.release()
 
@@ -115,6 +123,11 @@ def audit_processed_only(processed_file, output_dir, args):
 
 
 def audit_pair(original_file, processed_file, output_dir, args):
+    """Compara regiões correspondentes em pares de frames na ordem de leitura."""
+    return _audit_pair(original_file, processed_file, output_dir, args)
+
+
+def _audit_pair(original_file, processed_file, output_dir, args, progress_callback=None):
     original = cv2.VideoCapture(str(original_file))
     processed = cv2.VideoCapture(str(processed_file))
 
@@ -158,7 +171,8 @@ def audit_pair(original_file, processed_file, output_dir, args):
         total=total_frames,
         bar_format="{percentage:3.0f}%",
         mininterval=1.0,
-        leave=False
+        leave=False,
+        disable=progress_callback is not None,
     ) as progress:
         frame_number = 0
 
@@ -257,6 +271,8 @@ def audit_pair(original_file, processed_file, output_dir, args):
 
             frame_number += 1
             progress.update(1)
+            if progress_callback is not None and progress_callback(frame_number, total_frames) is False:
+                break
 
     original.release()
     processed.release()

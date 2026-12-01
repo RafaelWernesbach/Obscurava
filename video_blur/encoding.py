@@ -42,7 +42,11 @@ def build_encoder_args(encoder, encoder_preset, crf):
 def open_video_encoder(
     input_file, output_file, width, height, fps, encoder, preset, crf, include_audio
 ):
-    """Abre o FFmpeg para receber frames BGR e, opcionalmente, copiar o áudio."""
+    """Abre o FFmpeg para receber frames BGR e, opcionalmente, copiar o áudio.
+
+    O chamador escreve e fecha o stdin, aguarda o processo e verifica o
+    código de saída.
+    """
     command = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "bgr24",
@@ -73,6 +77,7 @@ def concat_escape(path):
 
 
 def run_ffmpeg(command, cancel_callback=None):
+    """Executa um comando de arquivo e verifica a saída ou o cancelamento."""
     process = subprocess.Popen(
         command,
         stdout=subprocess.DEVNULL,

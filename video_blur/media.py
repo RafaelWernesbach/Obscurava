@@ -4,6 +4,7 @@ import cv2
 
 
 def read_frame(input_file, frame_number):
+    """Abre e fecha uma captura e devolve o frame solicitado junto com o FPS."""
     video = cv2.VideoCapture(str(input_file))
 
     if not video.isOpened():
@@ -21,6 +22,7 @@ def read_frame(input_file, frame_number):
 
 
 def get_video_info(input_file):
+    """Lê os metadados em uma captura temporária, sem devolver o handle."""
     video = cv2.VideoCapture(str(input_file))
 
     if not video.isOpened():

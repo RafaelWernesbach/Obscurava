@@ -207,6 +207,43 @@ def process_chunk(job):
     return job["index"], job["output_file"]
 
 
+def _plan_jobs(
+    ranges, input_path, temp_dir, args, manual_targets, identity_descriptors,
+    identity_threshold, active_frame_windows, opencv_threads,
+):
+    """Monta os dados serializados para os workers, na ordem dos intervalos."""
+    jobs = []
+
+    for chunk_range in ranges:
+        chunk_output = temp_dir / f"chunk_{chunk_range['index']:05d}.mp4"
+
+        jobs.append(
+            {
+                **chunk_range,
+                "input_file": str(input_path),
+                "output_file": str(chunk_output),
+                "manual_targets": manual_targets,
+                "detect_every": args.detect_every,
+                "hold": args.hold,
+                "auto_detect": not args.no_auto_detect,
+                "auto_tracking": not args.no_auto_tracking,
+                "identity_descriptors": identity_descriptors,
+                "identity_threshold": identity_threshold,
+                "active_frame_windows": active_frame_windows,
+                "confidence": args.confidence,
+                "detection_max_side": args.detection_max_side,
+                "encoder": args.encoder,
+                "preset": args.preset,
+                "crf": args.crf,
+                "person_tracker": args.person_tracker,
+                "person_hold": args.person_hold,
+                "opencv_threads": opencv_threads,
+                "output_frames": chunk_range["end"] - chunk_range["start"] + 1,
+            }
+        )
+    return jobs
+
+
 def process_chunks(
     args,
     input_path,
@@ -265,35 +302,10 @@ def process_chunks(
     if active_frame_windows is None:
         active_frame_windows = getattr(args, "active_frame_windows", None)
 
-    jobs = []
-
-    for chunk_range in ranges:
-        chunk_output = temp_dir / f"chunk_{chunk_range['index']:05d}.mp4"
-
-        jobs.append(
-            {
-                **chunk_range,
-                "input_file": str(input_path),
-                "output_file": str(chunk_output),
-                "manual_targets": manual_targets,
-                "detect_every": args.detect_every,
-                "hold": args.hold,
-                "auto_detect": not args.no_auto_detect,
-                "auto_tracking": not args.no_auto_tracking,
-                "identity_descriptors": identity_descriptors,
-                "identity_threshold": identity_threshold,
-                "active_frame_windows": active_frame_windows,
-                "confidence": args.confidence,
-                "detection_max_side": args.detection_max_side,
-                "encoder": args.encoder,
-                "preset": args.preset,
-                "crf": args.crf,
-                "person_tracker": args.person_tracker,
-                "person_hold": args.person_hold,
-                "opencv_threads": opencv_threads,
-                "output_frames": chunk_range["end"] - chunk_range["start"] + 1,
-            }
-        )
+    jobs = _plan_jobs(
+        ranges, input_path, temp_dir, args, manual_targets, identity_descriptors,
+        identity_threshold, active_frame_windows, opencv_threads,
+    )
 
     final_units = 2
     total_units = sum(job["output_frames"] for job in jobs) + final_units

@@ -139,6 +139,11 @@ def open_writer(output_file, fps, width, height):
 
 
 def run_realtime(args):
+    _run_realtime(args)
+
+
+def _run_realtime(args, view=None):
+    """Executa o mesmo processamento com uma janela OpenCV ou uma saída externa."""
     args.detect_max_side = max(64, args.detect_max_side)
     args.detect_every = max(1, args.detect_every)
     args.hold = max(0, args.hold)
@@ -161,13 +166,17 @@ def run_realtime(args):
         args.detect_max_side,
     )
 
-    detector = build_detector(detect_width, detect_height)
-    writer = open_writer(
-        args.output,
-        args.fps,
-        frame.shape[1],
-        frame.shape[0],
-    )
+    try:
+        detector = build_detector(detect_width, detect_height)
+        writer = open_writer(
+            args.output,
+            args.fps,
+            frame.shape[1],
+            frame.shape[0],
+        )
+    except BaseException:
+        capture.release()
+        raise
 
     trackers = []
     tracked_boxes = []
@@ -323,12 +332,15 @@ def run_realtime(args):
                     cv2.LINE_AA,
                 )
 
-            cv2.imshow(WINDOW_NAME, frame)
+            if view is None:
+                cv2.imshow(WINDOW_NAME, frame)
+            else:
+                view.show(frame)
 
             if writer is not None:
                 writer.write(frame)
 
-            key = cv2.waitKey(1) & 0xFF
+            key = cv2.waitKey(1) & 0xFF if view is None else view.key()
 
             if key == ord("q"):
                 break
@@ -339,7 +351,8 @@ def run_realtime(args):
                 manual_hold_count = 0
 
             if key == ord("s"):
-                selected_box = select_manual_box(
+                select_box = select_manual_box if view is None else view.select_box
+                selected_box = select_box(
                     frame,
                     scale,
                     detect_width,
@@ -363,4 +376,5 @@ def run_realtime(args):
         if writer is not None:
             writer.release()
 
-        cv2.destroyAllWindows()
+        if view is None:
+            cv2.destroyAllWindows()

@@ -38,6 +38,23 @@ except AttributeError:
     pass
 
 
+def _frame_bounds(start_frame, end_frame, write_start_frame, total_frames):
+    """Resolve o intervalo lido e o primeiro frame gravado, com fim inclusivo."""
+    start_frame = max(0, int(start_frame))
+    if end_frame is None:
+        end_frame = total_frames - 1
+    else:
+        end_frame = min(total_frames - 1, int(end_frame))
+
+    if write_start_frame is None:
+        write_start_frame = start_frame
+    else:
+        write_start_frame = max(start_frame, int(write_start_frame))
+
+    write_start_frame = min(write_start_frame, end_frame)
+    return start_frame, end_frame, write_start_frame
+
+
 def process_video(
     input_file,
     output_file,
@@ -67,7 +84,12 @@ def process_video(
     active_frame_windows=None,
     ffmpeg_pid_callback=None
 ):
+    """Processa o intervalo de um vídeo e escreve a saída com FFmpeg.
 
+    O intervalo de leitura é inclusivo. Antes de `write_start_frame`, o loop
+    atualiza o rastreamento sem gravar os frames. Com janelas ativas, cada frame
+    fora delas passa sem desfoque e o estado automático é reiniciado.
+    """
     manual_frame = max(0, manual_frame)
     detect_every = max(1, int(detect_every))
     auto_hold_frames = max(0, int(auto_hold_frames))
@@ -111,19 +133,9 @@ def process_video(
         video.get(cv2.CAP_PROP_FRAME_COUNT)
     )
 
-    start_frame = max(0, int(start_frame))
-
-    if end_frame is None:
-        end_frame = total_frames - 1
-    else:
-        end_frame = min(total_frames - 1, int(end_frame))
-
-    if write_start_frame is None:
-        write_start_frame = start_frame
-    else:
-        write_start_frame = max(start_frame, int(write_start_frame))
-
-    write_start_frame = min(write_start_frame, end_frame)
+    start_frame, end_frame, write_start_frame = _frame_bounds(
+        start_frame, end_frame, write_start_frame, total_frames
+    )
     output_frames = max(0, end_frame - write_start_frame + 1)
     active_frame_windows = normalize_frame_windows(
         active_frame_windows,
