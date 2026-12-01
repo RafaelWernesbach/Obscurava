@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "video-blur"
+version = "0.1.0"
+description = "Desfoque facial em vídeo com detecção, rastreamento e auditoria"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy==2.5.2",
+    "opencv-contrib-python==5.0.0.93",
+    "tqdm==4.70.0",
+]
+
+[project.scripts]
+video-blur = "video_blur.cli.video:main"
+video-blur-chunks = "video_blur.cli.chunks:main"
+video-blur-camera = "video_blur.cli.camera:main"
+video-blur-audit = "video_blur.cli.audit:main"
+
+[project.gui-scripts]
+video-blur-gui = "video_blur.gui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["video_blur", "video_blur.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+video_blur = ["models/*.onnx"]

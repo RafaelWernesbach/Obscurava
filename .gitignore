@@ -1,4 +1,11 @@
 videos/
 venv/
+.venv/
 ffmpeg-9.0.1-essentials_build/
 __pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+/audit_report/
+/audit_report_*/
