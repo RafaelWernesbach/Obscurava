@@ -88,7 +88,7 @@ class CameraLifecycleTests(unittest.TestCase):
         snap = self.session.snapshot()
         self.assertEqual((snap['state'], snap['phase']), ('error', 'capture'))
         self.assertIn('durante a captura', snap['message'])
-        self.assertIsNone(snap['download'])
+        self.assertIsNone(snap['recording']['download'])
         self.assertEqual(cap.released, 1)
         self.writer.write.assert_called_once()
         self.writer.release.assert_called_once()

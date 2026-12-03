@@ -32,6 +32,7 @@ class Studio:
         self.project = None
         self.job = None
         self.live = None
+        self.live_sessions = {}
         self.uploading = False
 
     def upload(self, stream, length, name):
@@ -97,8 +98,18 @@ class Studio:
             if self.live and self.live.thread.is_alive():
                 raise ValueError("A câmera já está ativa.")
             self.live = LiveSession(self.directory / uuid4().hex, body)
+            self.live_sessions[self.live.id] = self.live
             self.live.thread.start()
-            return self.live.snapshot()
+            return self.live_snapshot()
+
+    def live_snapshot(self):
+        with self.lock:
+            result = self.live.snapshot() if self.live else {"state": "stopped"}
+            result["recordings"] = [
+                recording for session in self.live_sessions.values()
+                if (recording := session.snapshot()["recording"])["download"]
+            ]
+            return result
 
     def state(self):
         with self.lock:
@@ -265,13 +276,14 @@ class StudioHandler(BaseHTTPRequestHandler):
                 else:
                     self.not_found()
         elif route == "api/live":
-            live = app.live
-            self.json(live.snapshot() if live else {"state": "stopped"})
+            self.json(app.live_snapshot())
         elif route == "api/live/stream":
             self.live_stream(app.live)
-        elif route == "api/live/recording":
-            live = app.live
-            if live and live.snapshot()["download"]:
+        elif route == "api/live/recording" or re.fullmatch(r"api/live/recordings/[0-9a-f]{32}", route):
+            with app.lock:
+                live = (app.live if route == "api/live/recording" else
+                        app.live_sessions.get(route.rsplit("/", 1)[1]))
+            if live and live.snapshot()["recording"]["download"]:
                 self.file(live.recording, "camera_anonimizada.mp4")
             else:
                 self.not_found()

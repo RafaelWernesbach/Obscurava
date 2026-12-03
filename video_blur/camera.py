@@ -110,7 +110,7 @@ def open_capture(camera_index, width, height):
             capture = cv2.VideoCapture(camera_index)
 
         if not capture.isOpened():
-            raise RuntimeError(f"Nao foi possivel abrir a camera {camera_index}.")
+            raise RuntimeError(f"Não foi possível abrir a câmera {camera_index}.")
 
         if width:
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -138,7 +138,7 @@ def open_writer(output_file, fps, width, height):
 
     try:
         if not writer.isOpened():
-            raise RuntimeError(f"Nao foi possivel gravar em {output_file}.")
+            raise RuntimeError(f"Não foi possível gravar em {output_file}.")
     except BaseException:
         writer.release()
         raise
@@ -170,7 +170,7 @@ def _run_realtime(args, view=None):
 
         ok, frame = capture.read()
         if not ok or frame is None:
-            raise RuntimeError("Nao foi possivel ler o primeiro frame da camera.")
+            raise RuntimeError("Não foi possível ler o primeiro frame da câmera.")
         if stopped():
             return
 
@@ -184,7 +184,20 @@ def _run_realtime(args, view=None):
             return
         writer = open_writer(args.output, args.fps, frame.shape[1], frame.shape[0])
         if writer is not None:
-            resources.callback(writer.release)
+            def finalize_writer():
+                try:
+                    writer.release()
+                except Exception as error:
+                    if view is None:
+                        raise
+                    view.writer_finalized(error)
+                else:
+                    if view is not None:
+                        view.writer_finalized(None)
+
+            resources.callback(finalize_writer)
+            if view is not None:
+                view.writer_started()
         if stopped():
             return
         if view is not None:
@@ -209,7 +222,7 @@ def _run_realtime(args, view=None):
                 ok, frame = capture.read()
 
                 if not ok or frame is None:
-                    raise RuntimeError("Falha ao ler frame da camera durante a captura.")
+                    raise RuntimeError("Falha ao ler frame da câmera durante a captura.")
                 if stopped():
                     break
 
@@ -359,6 +372,8 @@ def _run_realtime(args, view=None):
                     break
                 if writer is not None:
                     writer.write(frame)
+                    if view is not None:
+                        view.frame_written()
 
                 key = cv2.waitKey(1) & 0xFF if view is None else view.key()
 

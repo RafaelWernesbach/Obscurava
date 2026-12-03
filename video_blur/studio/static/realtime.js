@@ -3,7 +3,7 @@ import { api } from './api.js';
 const activeStates = ['starting', 'running', 'stopping'];
 const labels = {
   starting: 'Abrindo câmera…', running: 'Câmera em execução',
-  stopping: 'Encerrando captura…', stopped: 'Câmera desligada', error: 'Falha ao abrir a câmera',
+  stopping: 'Encerrando captura…', stopped: 'Câmera desligada', error: 'Falha durante a captura',
 };
 
 export class RealtimeView {
@@ -17,7 +17,7 @@ export class RealtimeView {
     this.fields = [...document.querySelectorAll('[data-camera]')];
   }
 
-  get active() { return activeStates.includes(this.state.state); }
+  get active() { return activeStates.includes(this.state.state) || this.state.recording?.state === 'validating'; }
   get running() { return this.state.state === 'running'; }
 
   setVisible(visible) {
@@ -91,19 +91,31 @@ export class RealtimeView {
   }
 
   render(container, icon) {
-    const { state, download, message, phase } = this.state;
-    const label = state === 'error' && phase === 'initialization' ? 'Falha ao iniciar a c?mera' : labels[state];
+    const { state, recording, recordings = [], message, phase } = this.state;
+    const label = state === 'error' && phase !== 'capture' ? 'Falha ao iniciar a câmera' : labels[state];
+    const validating = recording?.state === 'validating';
+    const recordingLabels = {
+      pending: 'Aguardando gravação', recording: 'Gravação em andamento',
+      finalized: 'Finalizando gravação', validating: 'Validando gravação…',
+      complete: 'Gravação concluída', partial: 'Gravação parcial recuperada',
+      invalid: 'Gravação inválida ou sem quadros', error: 'Falha ao finalizar a gravação',
+      unavailable: 'Gravação não iniciada',
+    };
     container.innerHTML = `
       <div class="side-heading"><div class="section-label">CÂMERA</div></div>
       <div class="camera-actions">
         <div class="side-box"><strong>${label}</strong><p class="camera-status"></p></div>
         <button class="btn primary" data-action="${this.active ? 'camera-stop' : 'camera-start'}"
-          ${state === 'stopping' ? 'disabled' : ''}>${icon(this.active ? 'close' : 'play')}
-          ${this.active ? 'Parar câmera' : 'Iniciar câmera'}</button>
+          ${state === 'stopping' || validating ? 'disabled' : ''}>${icon(this.active ? 'close' : 'play')}
+          ${validating ? 'Validando gravação…' : this.active ? 'Parar câmera' : 'Iniciar câmera'}</button>
         <button class="btn" data-action="draw" ${this.running ? '' : 'disabled'}>${icon('box')}Região manual</button>
         <button class="btn" data-action="camera-clear" ${this.running ? '' : 'disabled'}>${icon('trash')}Limpar região</button>
-        ${download ? `<a class="btn" href="${download}" download>${icon('export')}Salvar gravação</a>` : ''}
+        ${recordingLabels[recording?.state] ? `<p class="recording-status"></p>` : ''}
+        ${recordings.map((item, index) => `<a class="btn" href="${item.download}" download>${icon('export')}Salvar gravação ${index + 1} (${item.state === 'partial' ? 'parcial' : 'concluída'})</a>`).join('')}
+        ${recordings.length ? '<p>As gravações ficam disponíveis até fechar o Studio. Salve os arquivos para mantê-los.</p>' : ''}
       </div>`;
     container.querySelector('.camera-status').textContent = message || (this.running ? 'Prévia com desfoque' : 'Escolha o índice e as opções de captura.');
+    const recordingStatus = container.querySelector('.recording-status');
+    if (recordingStatus) recordingStatus.textContent = recording.message || recordingLabels[recording.state];
   }
 }
