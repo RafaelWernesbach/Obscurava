@@ -40,6 +40,12 @@ Abra **Tempo real**, escolha o índice da câmera (normalmente `0`) e clique em 
 
 Use **Região manual** ou `s` para selecionar uma caixa no vídeo, **Limpar região** ou `c` para removê-la e `q` para parar a câmera. Ative **Gravar saída sem áudio** antes de iniciar para baixar um MP4 ao terminar.
 
+O Studio informa a abertura, a captura e o encerramento. Uma falha de inicialização é identificada separadamente de uma falha de leitura durante a captura. Uma leitura malsucedida encerra a captura com erro; não há reconexão automática. Se uma leitura em andamento falhar ao mesmo tempo que uma parada é solicitada, a falha é informada. A parada é cooperativa: operações nativas bloqueadas podem atrasar o encerramento, uma nova sessão e o fechamento do Studio. A câmera e o gravador são liberados pela própria thread de captura, sem forçar uma liberação concorrente.
+
+Ao terminar uma gravação, o Studio fecha o gravador e tenta decodificar todos os quadros do MP4, comparando a quantidade com a enviada ao gravador. Arquivos sem quadros, que não abrem ou que não passam nessa verificação não são oferecidos para download. Essa validação pode demorar em gravações longas; ela não verifica a qualidade visual nem garante que todos os rostos tenham sido detectados ou desfocados. Uma gravação validada após uma falha de captura aparece como **parcial**; após uma parada normal, como **concluída**. Uma falha ao finalizar o gravador é informada separadamente e o arquivo não é disponibilizado.
+
+Cada sessão usa um arquivo próprio. Gravações válidas anteriores continuam disponíveis na lista mesmo após iniciar outra sessão ou ocorrer uma falha de início. Os arquivos permanecem no diretório temporário do Studio até seu fechamento normal: salve os MP4s antes de fechar. Não há persistência entre execuções nem limpeza automática por limite de espaço; gravações e arquivos inválidos ou incompletos podem ocupar espaço temporário até o encerramento. Uma interrupção abrupta do processo pode impedir tanto a finalização do MP4 quanto a limpeza do diretório temporário. A taxa de reprodução continua sendo a configurada para a gravação e pode diferir do tempo real quando o processamento não acompanha essa taxa.
+
 ## Linha de comando
 
 ```powershell

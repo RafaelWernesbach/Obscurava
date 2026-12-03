@@ -32,7 +32,7 @@ class Studio:
         self.project = None
         self.job = None
         self.live = None
-        self.live_sessions = {}
+        self.live_recordings = {}
         self.uploading = False
 
     def upload(self, stream, length, name):
@@ -97,18 +97,36 @@ class Studio:
         with self.lock:
             if self.live and self.live.thread.is_alive():
                 raise ValueError("A câmera já está ativa.")
-            self.live = LiveSession(self.directory / uuid4().hex, body)
-            self.live_sessions[self.live.id] = self.live
-            self.live.thread.start()
+            previous = self.live
+            session = LiveSession(self.directory / uuid4().hex, body)
+            self.live = session
+            try:
+                session.thread.start()
+            except BaseException:
+                self.live = previous
+                try:
+                    session.recording.parent.rmdir()
+                except OSError:
+                    pass
+                raise
+            if previous:
+                recording = previous.snapshot()["recording"]
+                if recording["download"]:
+                    self.live_recordings[previous.id] = (previous.recording, recording)
+                else:
+                    # Only remove an empty directory; never remove a recording file.
+                    try:
+                        previous.recording.parent.rmdir()
+                    except OSError:
+                        pass
             return self.live_snapshot()
 
     def live_snapshot(self):
         with self.lock:
             result = self.live.snapshot() if self.live else {"state": "stopped"}
-            result["recordings"] = [
-                recording for session in self.live_sessions.values()
-                if (recording := session.snapshot()["recording"])["download"]
-            ]
+            result["recordings"] = [recording for _, recording in self.live_recordings.values()]
+            if self.live and result["recording"]["download"]:
+                result["recordings"].append(result["recording"])
             return result
 
     def state(self):
@@ -281,10 +299,15 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.live_stream(app.live)
         elif route == "api/live/recording" or re.fullmatch(r"api/live/recordings/[0-9a-f]{32}", route):
             with app.lock:
-                live = (app.live if route == "api/live/recording" else
-                        app.live_sessions.get(route.rsplit("/", 1)[1]))
-            if live and live.snapshot()["recording"]["download"]:
-                self.file(live.recording, "camera_anonimizada.mp4")
+                live = app.live
+                key = route.rsplit("/", 1)[1]
+                if live and (route == "api/live/recording" or key == live.id):
+                    path = live.recording if live.snapshot()["recording"]["download"] else None
+                else:
+                    saved = app.live_recordings.get(key)
+                    path = saved[0] if saved else None
+            if path:
+                self.file(path, "camera_anonimizada.mp4")
             else:
                 self.not_found()
         elif route.startswith("media/"):

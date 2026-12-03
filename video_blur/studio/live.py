@@ -34,10 +34,10 @@ def validate_recording(path, expected_frames):
 
 class LiveSession:
     def __init__(self, directory, options):
-        directory.mkdir()
         self.recording = directory / "camera.mp4"
         self.id = directory.name
         self.args = camera_options(options, self.recording)
+        directory.mkdir()
         self.condition = Condition()
         self.stop = Event()
         self.state = "starting"
@@ -60,11 +60,12 @@ class LiveSession:
         try:
             _run_realtime(self.args, self)
         except Exception as exc:
-            error = exc
+            error = str(exc) or type(exc).__name__
         finally:
             with self.condition:
                 self.state = "error" if error else "stopped"
-                self.message = (str(error) or type(error).__name__) if error else ""
+                self.message = error or ""
+                self.frame = None
                 if self.recording_state == "finalized":
                     self.recording_state = "validating"
                 elif self.recording_state == "pending":
@@ -114,6 +115,7 @@ class LiveSession:
             if self.state in ("starting", "running", "stopping"):
                 self.stop.set()
                 self.state = "stopping"
+                self.frame = None
             self.condition.notify_all()
 
     def stop_requested(self):

@@ -124,6 +124,31 @@ class CameraLifecycleTests(unittest.TestCase):
         self.session.stop_capture()
         self.assertEqual(self.session.state, 'stopped')
 
+    def test_shutdown_waits_for_capture_thread_to_release_resources(self):
+        entered, proceed = threading.Event(), threading.Event()
+        def blocked_read():
+            entered.set()
+            if not proceed.wait(5):
+                raise RuntimeError('test timeout')
+            return True, FRAME.copy()
+        cap = Capture([(True, FRAME.copy()), blocked_read])
+        self.run_session(cap)
+        studio = Studio(Path('synthetic'))
+        studio.live = self.session
+        closer = threading.Thread(target=studio.close)
+        try:
+            self.assertTrue(entered.wait(2))
+            closer.start()
+            self.assertTrue(self.session.stop.wait(2))
+            self.assertTrue(closer.is_alive())
+            self.assertEqual(cap.released, 0)
+        finally:
+            proceed.set()
+        closer.join(5)
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(cap.release_thread, self.session.thread)
+        self.writer.release.assert_called_once()
+
     def test_failed_inflight_read_takes_precedence_over_stop(self):
         entered, proceed = threading.Event(), threading.Event()
         def failed_read():

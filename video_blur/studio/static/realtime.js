@@ -13,6 +13,7 @@ export class RealtimeView {
     this.state = { state: 'stopped' };
     this.visible = false;
     this.timer = null;
+    this.revision = 0;
     this.image = document.getElementById('liveFrame');
     this.fields = [...document.querySelectorAll('[data-camera]')];
   }
@@ -22,6 +23,7 @@ export class RealtimeView {
 
   setVisible(visible) {
     this.visible = visible;
+    this.revision++;
     if (!visible) {
       clearTimeout(this.timer);
       this.image.removeAttribute('src');
@@ -47,12 +49,14 @@ export class RealtimeView {
   async poll() {
     clearTimeout(this.timer);
     if (!this.visible) return;
+    const revision = ++this.revision;
     try {
-      this.update(await api('api/live'));
+      const state = await api('api/live');
+      if (revision === this.revision) this.update(state);
     } catch (error) {
-      this.onError(error);
+      if (revision === this.revision) this.onError(error);
     } finally {
-      if (this.visible && this.active) this.timer = setTimeout(() => this.poll(), 350);
+      if (revision === this.revision && this.visible && this.active) this.timer = setTimeout(() => this.poll(), 350);
     }
   }
 
@@ -62,22 +66,35 @@ export class RealtimeView {
       field.dataset.camera,
       field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value,
     ]));
-    this.update({ state: 'starting' });
+    clearTimeout(this.timer);
+    const revision = ++this.revision;
+    this.update({ ...this.state, state: 'starting', message: '', phase: 'initialization', recording: undefined });
     try {
-      this.update(await api('api/live/start', options));
-      this.poll();
+      const state = await api('api/live/start', options);
+      if (revision === this.revision) {
+        this.update(state);
+        this.poll();
+      }
     } catch (error) {
-      this.update({ state: 'error', message: error.message });
+      if (revision === this.revision) {
+        this.onError(error);
+        this.poll();
+      }
     }
   }
 
   async stop() {
     if (!this.active) return;
+    clearTimeout(this.timer);
+    const revision = ++this.revision;
     try {
       await api('api/live/stop', {});
-      this.poll();
+      if (revision === this.revision) this.poll();
     } catch (error) {
-      this.onError(error);
+      if (revision === this.revision) {
+        this.onError(error);
+        this.poll();
+      }
     }
   }
 

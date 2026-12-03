@@ -178,13 +178,60 @@ def run(root, browser_path, screenshots):
                     page.screenshot(path=str(screenshots / "studio-camera.png"))
                 page.locator("#sideContent [data-action=draw]").click()
                 expect(page.locator("#overlay")).to_have_class("overlay draw")
-                page.keyboard.press("Escape")
+                box = page.locator("#overlay").bounding_box()
+                page.mouse.move(box["x"] + box["width"] * .60, box["y"] + box["height"] * .25)
+                page.mouse.down()
+                page.mouse.move(box["x"] + box["width"] * .80, box["y"] + box["height"] * .70, steps=5)
+                page.mouse.up()
+                expect(page.locator("#overlay")).not_to_have_class("overlay draw")
                 page.locator("#sideContent [data-action=camera-clear]").click()
                 page.locator("#sideContent [data-action=camera-stop]").click()
                 recording = page.get_by_role("link", name="Salvar gravação")
                 expect(recording).to_be_visible(timeout=15000)
-                data = page.request.get(server.url + recording.get_attribute("href"))
+                first_href = recording.get_attribute("href")
+                data = page.request.get(server.url + first_href)
                 assert data.ok and len(data.body()) > 0
+                with page.expect_download() as downloading:
+                    recording.click()
+                camera_file = root / "camera.mp4"
+                downloading.value.save_as(camera_file)
+                capture = cv2.VideoCapture(str(camera_file))
+                try:
+                    ok, image = capture.read()
+                    assert ok
+                    difference = cv2.absdiff(scene(2), image)
+                    assert difference[110:240, 110:225].mean() > 5, "A gravação da câmera não apresenta o desfoque esperado"
+                finally:
+                    capture.release()
+
+                page.route("**/api/live/start", lambda route: route.fulfill(
+                    status=400, content_type="application/json", body='{"error":"falha de teste"}'))
+                page.locator("#sideContent [data-action=camera-start]").click()
+                expect(page.get_by_text("falha de teste", exact=True).first).to_be_visible()
+                expect(page.get_by_role("link", name="Salvar gravação")).to_have_attribute("href", first_href)
+                page.unroute("**/api/live/start")
+
+            class InterruptedCamera(SyntheticCamera):
+                def read(self):
+                    if self.frame >= 15:
+                        return False, None
+                    return super().read()
+
+            with patch("video_blur.camera.open_capture", return_value=InterruptedCamera()):
+                page.locator("#sideContent [data-action=camera-start]").click()
+                expect(page.get_by_text("Falha durante a captura", exact=True)).to_be_visible(timeout=15000)
+                partial = page.get_by_role("link", name=re.compile("Salvar gravação .*parcial"))
+                expect(partial).to_be_visible(timeout=15000)
+                with page.expect_download() as downloading:
+                    partial.click()
+                partial_file = root / "camera-parcial.mp4"
+                downloading.value.save_as(partial_file)
+                assert page.request.get(server.url + first_href).body() == camera_file.read_bytes()
+                cap = cv2.VideoCapture(str(partial_file))
+                try:
+                    assert cap.isOpened() and cap.read()[0]
+                finally:
+                    cap.release()
 
             assert not errors, errors
             print("Studio: upload, frames, análise, região, exportações, auditoria, cancelamento e câmera OK.")
