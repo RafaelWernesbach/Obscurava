@@ -18,6 +18,7 @@ class LiveSession:
         self.stop = Event()
         self.state = "starting"
         self.message = ""
+        self.phase = "initialization"
         self.width = 0
         self.height = 0
         self.sequence = 0
@@ -45,16 +46,24 @@ class LiveSession:
             saved = (self.state == "stopped" and self.args.output and self.sequence
                      and self.recording.is_file() and self.recording.stat().st_size > 0)
             return {
-                "state": self.state, "message": self.message, "width": self.width, "height": self.height,
+                "state": self.state, "message": self.message, "phase": self.phase,
+                "width": self.width, "height": self.height,
                 "download": "api/live/recording" if saved else None,
             }
 
     def stop_capture(self):
-        self.stop.set()
         with self.condition:
-            if self.state in ("starting", "running"):
+            if self.state in ("starting", "running", "stopping"):
+                self.stop.set()
                 self.state = "stopping"
             self.condition.notify_all()
+
+    def stop_requested(self):
+        return self.stop.is_set()
+
+    def initialized(self):
+        with self.condition:
+            self.phase = "capture"
 
     def show(self, frame):
         now = monotonic()
@@ -63,6 +72,8 @@ class LiveSession:
 
         data = jpeg(frame, max_side=960, quality=76)
         with self.condition:
+            if self.state == "stopping":
+                return
             self.last_publish = now
             self.height, self.width = frame.shape[:2]
             self.frame = data
@@ -74,9 +85,9 @@ class LiveSession:
     def next_frame(self, previous):
         with self.condition:
             self.condition.wait_for(
-                lambda: self.sequence != previous or self.state in ("error", "stopped"), timeout=5
+                lambda: self.sequence != previous or self.state in ("error", "stopped", "stopping"), timeout=5
             )
-            if self.state in ("error", "stopped"):
+            if self.state in ("error", "stopped", "stopping"):
                 return None, None
             if self.sequence == previous:
                 return previous, None

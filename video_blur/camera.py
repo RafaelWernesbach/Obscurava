@@ -1,6 +1,7 @@
 """Processamento de vídeo da câmera em tempo real."""
 
 import time
+from contextlib import ExitStack
 
 import cv2
 
@@ -102,22 +103,25 @@ def select_manual_box(frame, scale, detect_width, detect_height):
 
 def open_capture(camera_index, width, height):
     capture = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
+    try:
+        if not capture.isOpened():
+            capture.release()
+            capture = None
+            capture = cv2.VideoCapture(camera_index)
 
-    if not capture.isOpened():
-        capture = cv2.VideoCapture(camera_index)
+        if not capture.isOpened():
+            raise RuntimeError(f"Nao foi possivel abrir a camera {camera_index}.")
 
-    if width:
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-
-    if height:
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-
-    capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-
-    if not capture.isOpened():
-        raise RuntimeError(f"Nao foi possivel abrir a camera {camera_index}.")
-
-    return capture
+        if width:
+            capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        if height:
+            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        return capture
+    except BaseException:
+        if capture is not None:
+            capture.release()
+        raise
 
 
 def open_writer(output_file, fps, width, height):
@@ -132,8 +136,12 @@ def open_writer(output_file, fps, width, height):
         (width, height),
     )
 
-    if not writer.isOpened():
-        raise RuntimeError(f"Nao foi possivel gravar em {output_file}.")
+    try:
+        if not writer.isOpened():
+            raise RuntimeError(f"Nao foi possivel gravar em {output_file}.")
+    except BaseException:
+        writer.release()
+        raise
 
     return writer
 
@@ -149,83 +157,102 @@ def _run_realtime(args, view=None):
     args.hold = max(0, args.hold)
     args.person_hold = max(0, args.person_hold)
 
-    capture = open_capture(
-        args.camera,
-        args.width,
-        args.height,
-    )
+    def stopped():
+        return view is not None and view.stop_requested()
 
-    ok, frame = capture.read()
+    with ExitStack() as resources:
+        if stopped():
+            return
+        capture = open_capture(args.camera, args.width, args.height)
+        resources.callback(capture.release)
+        if stopped():
+            return
 
-    if not ok:
-        capture.release()
-        raise RuntimeError("Nao foi possivel ler o primeiro frame.")
+        ok, frame = capture.read()
+        if not ok or frame is None:
+            raise RuntimeError("Nao foi possivel ler o primeiro frame da camera.")
+        if stopped():
+            return
 
-    small_frame, scale, detect_width, detect_height = resize_for_detection(
-        frame,
-        args.detect_max_side,
-    )
-
-    try:
-        detector = build_detector(detect_width, detect_height)
-        writer = open_writer(
-            args.output,
-            args.fps,
-            frame.shape[1],
-            frame.shape[0],
+        small_frame, scale, detect_width, detect_height = resize_for_detection(
+            frame, args.detect_max_side,
         )
-    except BaseException:
-        capture.release()
-        raise
+        if stopped():
+            return
+        detector = build_detector(detect_width, detect_height)
+        if stopped():
+            return
+        writer = open_writer(args.output, args.fps, frame.shape[1], frame.shape[0])
+        if writer is not None:
+            resources.callback(writer.release)
+        if stopped():
+            return
+        if view is not None:
+            view.initialized()
 
-    trackers = []
-    tracked_boxes = []
-    last_blur_boxes = []
-    hold_frames = 0
+        trackers = []
+        tracked_boxes = []
+        last_blur_boxes = []
+        hold_frames = 0
 
-    manual_tracker = None
-    manual_last_box = None
-    manual_hold_count = 0
+        manual_tracker = None
+        manual_last_box = None
+        manual_hold_count = 0
 
-    frame_number = 0
-    last_tick = time.perf_counter()
+        frame_number = 0
+        last_tick = time.perf_counter()
 
-    try:
-        while True:
-            ok, frame = capture.read()
+        try:
+            while True:
+                if stopped():
+                    break
+                ok, frame = capture.read()
 
-            if not ok:
-                break
+                if not ok or frame is None:
+                    raise RuntimeError("Falha ao ler frame da camera durante a captura.")
+                if stopped():
+                    break
 
-            small_frame, scale, detect_width, detect_height = (
-                resize_for_detection(
-                    frame,
-                    args.detect_max_side,
+                small_frame, scale, detect_width, detect_height = (
+                    resize_for_detection(
+                        frame,
+                        args.detect_max_side,
+                    )
                 )
-            )
 
-            should_detect = (
-                frame_number % args.detect_every == 0
-                or len(trackers) == 0
-            )
-
-            if should_detect:
-                detected_boxes = detect_boxes(
-                    detector,
-                    small_frame,
-                    detect_width,
-                    detect_height,
+                should_detect = (
+                    frame_number % args.detect_every == 0
+                    or len(trackers) == 0
                 )
 
-                if len(detected_boxes) > 0:
-                    tracked_boxes = detected_boxes
-                    trackers = make_trackers(
+                if should_detect:
+                    detected_boxes = detect_boxes(
+                        detector,
                         small_frame,
-                        tracked_boxes,
-                        args.auto_tracker,
+                        detect_width,
+                        detect_height,
                     )
 
-                elif len(trackers) > 0:
+                    if len(detected_boxes) > 0:
+                        tracked_boxes = detected_boxes
+                        trackers = make_trackers(
+                            small_frame,
+                            tracked_boxes,
+                            args.auto_tracker,
+                        )
+
+                    elif len(trackers) > 0:
+                        trackers, tracked_boxes = update_trackers(
+                            trackers,
+                            small_frame,
+                            detect_width,
+                            detect_height,
+                        )
+
+                    else:
+                        tracked_boxes = []
+
+                else:
                     trackers, tracked_boxes = update_trackers(
                         trackers,
                         small_frame,
@@ -233,148 +260,136 @@ def _run_realtime(args, view=None):
                         detect_height,
                     )
 
+                manual_box_for_frame = None
+
+                if manual_last_box is not None:
+                    matched_box = None
+
+                    if should_detect and len(tracked_boxes) > 0:
+                        matched_box = choose_matching_box(
+                            manual_last_box,
+                            tracked_boxes,
+                        )
+
+                    if matched_box is not None:
+                        manual_last_box = matched_box
+                        manual_tracker = initialize_tracker(
+                            args.person_tracker,
+                            small_frame,
+                            manual_last_box,
+                        )
+                        manual_hold_count = 0
+                        manual_box_for_frame = manual_last_box
+
+                    elif manual_tracker is not None:
+                        success, updated_box = manual_tracker.update(small_frame)
+                        updated_box = clamp_box(
+                            updated_box,
+                            detect_width,
+                            detect_height,
+                        )
+
+                        if success and updated_box is not None:
+                            manual_last_box = updated_box
+                            manual_hold_count = 0
+                            manual_box_for_frame = manual_last_box
+                        else:
+                            manual_tracker = None
+
+                    if (
+                        manual_box_for_frame is None
+                        and manual_hold_count < args.person_hold
+                    ):
+                        manual_box_for_frame = manual_last_box
+                        manual_hold_count += 1
+
+                if len(tracked_boxes) > 0:
+                    boxes_to_blur = list(tracked_boxes)
+                    last_blur_boxes = list(tracked_boxes)
+                    hold_frames = 0
+
+                elif (
+                    len(last_blur_boxes) > 0
+                    and hold_frames < args.hold
+                ):
+                    boxes_to_blur = list(last_blur_boxes)
+                    hold_frames += 1
+
                 else:
-                    tracked_boxes = []
+                    boxes_to_blur = []
+                    last_blur_boxes = []
+                    hold_frames = 0
 
-            else:
-                trackers, tracked_boxes = update_trackers(
-                    trackers,
-                    small_frame,
-                    detect_width,
-                    detect_height,
-                )
+                if manual_box_for_frame is not None:
+                    boxes_to_blur.append(manual_box_for_frame)
 
-            manual_box_for_frame = None
+                for box in boxes_to_blur:
+                    x1, y1, x2, y2 = small_box_to_original(
+                        box,
+                        scale,
+                        frame.shape[1],
+                        frame.shape[0],
+                    )
+                    blur_face(frame, x1, y1, x2, y2)
 
-            if manual_last_box is not None:
-                matched_box = None
+                if args.show_fps:
+                    now = time.perf_counter()
+                    fps = 1.0 / max(now - last_tick, 0.001)
+                    last_tick = now
 
-                if should_detect and len(tracked_boxes) > 0:
-                    matched_box = choose_matching_box(
-                        manual_last_box,
-                        tracked_boxes,
+                    cv2.putText(
+                        frame,
+                        f"{fps:.1f} FPS",
+                        (16, 32),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.8,
+                        (255, 255, 255),
+                        2,
+                        cv2.LINE_AA,
                     )
 
-                if matched_box is not None:
-                    manual_last_box = matched_box
-                    manual_tracker = initialize_tracker(
-                        args.person_tracker,
-                        small_frame,
-                        manual_last_box,
-                    )
+                if stopped():
+                    break
+                if view is None:
+                    cv2.imshow(WINDOW_NAME, frame)
+                else:
+                    view.show(frame)
+
+                if stopped():
+                    break
+                if writer is not None:
+                    writer.write(frame)
+
+                key = cv2.waitKey(1) & 0xFF if view is None else view.key()
+
+                if key == ord("q"):
+                    break
+
+                if key == ord("c"):
+                    manual_tracker = None
+                    manual_last_box = None
                     manual_hold_count = 0
-                    manual_box_for_frame = manual_last_box
 
-                elif manual_tracker is not None:
-                    success, updated_box = manual_tracker.update(small_frame)
-                    updated_box = clamp_box(
-                        updated_box,
+                if key == ord("s"):
+                    select_box = select_manual_box if view is None else view.select_box
+                    selected_box = select_box(
+                        frame,
+                        scale,
                         detect_width,
                         detect_height,
                     )
 
-                    if success and updated_box is not None:
-                        manual_last_box = updated_box
+                    if selected_box is not None:
+                        manual_last_box = selected_box
+                        manual_tracker = initialize_tracker(
+                            args.person_tracker,
+                            small_frame,
+                            manual_last_box,
+                        )
                         manual_hold_count = 0
-                        manual_box_for_frame = manual_last_box
-                    else:
-                        manual_tracker = None
 
-                if (
-                    manual_box_for_frame is None
-                    and manual_hold_count < args.person_hold
-                ):
-                    manual_box_for_frame = manual_last_box
-                    manual_hold_count += 1
+                frame_number += 1
 
-            if len(tracked_boxes) > 0:
-                boxes_to_blur = list(tracked_boxes)
-                last_blur_boxes = list(tracked_boxes)
-                hold_frames = 0
-
-            elif (
-                len(last_blur_boxes) > 0
-                and hold_frames < args.hold
-            ):
-                boxes_to_blur = list(last_blur_boxes)
-                hold_frames += 1
-
-            else:
-                boxes_to_blur = []
-                last_blur_boxes = []
-                hold_frames = 0
-
-            if manual_box_for_frame is not None:
-                boxes_to_blur.append(manual_box_for_frame)
-
-            for box in boxes_to_blur:
-                x1, y1, x2, y2 = small_box_to_original(
-                    box,
-                    scale,
-                    frame.shape[1],
-                    frame.shape[0],
-                )
-                blur_face(frame, x1, y1, x2, y2)
-
-            if args.show_fps:
-                now = time.perf_counter()
-                fps = 1.0 / max(now - last_tick, 0.001)
-                last_tick = now
-
-                cv2.putText(
-                    frame,
-                    f"{fps:.1f} FPS",
-                    (16, 32),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8,
-                    (255, 255, 255),
-                    2,
-                    cv2.LINE_AA,
-                )
-
+        finally:
             if view is None:
-                cv2.imshow(WINDOW_NAME, frame)
-            else:
-                view.show(frame)
-
-            if writer is not None:
-                writer.write(frame)
-
-            key = cv2.waitKey(1) & 0xFF if view is None else view.key()
-
-            if key == ord("q"):
-                break
-
-            if key == ord("c"):
-                manual_tracker = None
-                manual_last_box = None
-                manual_hold_count = 0
-
-            if key == ord("s"):
-                select_box = select_manual_box if view is None else view.select_box
-                selected_box = select_box(
-                    frame,
-                    scale,
-                    detect_width,
-                    detect_height,
-                )
-
-                if selected_box is not None:
-                    manual_last_box = selected_box
-                    manual_tracker = initialize_tracker(
-                        args.person_tracker,
-                        small_frame,
-                        manual_last_box,
-                    )
-                    manual_hold_count = 0
-
-            frame_number += 1
-
-    finally:
-        capture.release()
-
-        if writer is not None:
-            writer.release()
-
-        if view is None:
-            cv2.destroyAllWindows()
+                cv2.destroyAllWindows()

@@ -91,11 +91,12 @@ export class RealtimeView {
   }
 
   render(container, icon) {
-    const { state, download, message } = this.state;
+    const { state, download, message, phase } = this.state;
+    const label = state === 'error' && phase === 'initialization' ? 'Falha ao iniciar a c?mera' : labels[state];
     container.innerHTML = `
       <div class="side-heading"><div class="section-label">CÂMERA</div></div>
       <div class="camera-actions">
-        <div class="side-box"><strong>${labels[state]}</strong><p class="camera-status"></p></div>
+        <div class="side-box"><strong>${label}</strong><p class="camera-status"></p></div>
         <button class="btn primary" data-action="${this.active ? 'camera-stop' : 'camera-start'}"
           ${state === 'stopping' ? 'disabled' : ''}>${icon(this.active ? 'close' : 'play')}
           ${this.active ? 'Parar câmera' : 'Iniciar câmera'}</button>
